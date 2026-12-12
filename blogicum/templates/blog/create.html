@@ -27,20 +27,103 @@
           {% if not '/delete/' in request.path %}
             {% bootstrap_form form %}
           {% else %}
-            <article>
-              {% if form.instance.image %}
-                <a href="{{ form.instance.image.url }}" target="_blank">
-                  <img class="border-3 rounded img-fluid img-thumbnail mb-2" src="{{ form.instance.image.url }}">
-                </a>
-              {% endif %}
-              <p>{{ form.instance.pub_date|date:"d E Y" }} | {% if form.instance.location and form.instance.location.is_published %}{{ form.instance.location.name }}{% else %}Планета Земля{% endif %}<br>
-              <h3>{{ form.instance.title }}</h3>
-              <p>{{ form.instance.text|linebreaksbr }}</p>
-            </article>
+            {% if form.instance.image %}
+              <img class="border-3 rounded img-fluid img-thumbnail mb-2" src="{{ form.instance.image.url }}">
+            {% endif %}
+            <p>{{ form.instance.pub_date|date:"d E Y" }} | {% if form.instance.location and form.instance.location.is_published %}{{ form.instance.location.name }}{% else %}Планета Земля{% endif %}</p>
+            <h3>{{ form.instance.title }}</h3>
+            <p>{{ form.instance.text|linebreaksbr }}</p>
           {% endif %}
           {% bootstrap_button button_type="submit" content="Отправить" %}
         </form>
       </div>
     </div>
   </div>
+  {% if not '/delete/' in request.path %}
+    <script>
+      document.addEventListener('DOMContentLoaded', function () {
+        // 1. Логика времени публикации (защита от ошибки при долгом наборе и редактировании)
+        const pubDateInput = document.querySelector('input[name="pub_date"]');
+        const form = pubDateInput ? pubDateInput.closest('form') : null;
+
+        if (pubDateInput && form) {
+          const getLocalIso = () => {
+            const now = new Date();
+            const pad = (n) => String(n).padStart(2, '0');
+            return (
+              now.getFullYear() + '-' +
+              pad(now.getMonth() + 1) + '-' +
+              pad(now.getDate()) + 'T' +
+              pad(now.getHours()) + ':' +
+              pad(now.getMinutes())
+            );
+          };
+
+          let manuallyChanged = false;
+          pubDateInput.addEventListener('change', function () {
+            manuallyChanged = true;
+          });
+
+          const initialNow = getLocalIso();
+          pubDateInput.min = initialNow;
+
+          if (!pubDateInput.value || pubDateInput.value < initialNow) {
+            pubDateInput.value = initialNow;
+          }
+
+          setInterval(function () {
+            const currentNow = getLocalIso();
+            pubDateInput.min = currentNow;
+            if (!manuallyChanged) {
+              pubDateInput.value = currentNow;
+            }
+          }, 15000);
+
+          form.addEventListener('submit', function () {
+            if (!manuallyChanged) {
+              pubDateInput.value = getLocalIso();
+            }
+          });
+        }
+
+        // 2. Живой поиск по списку местоположений
+        const locationSelect = document.querySelector('select[name="location"]');
+        if (locationSelect) {
+          const searchInput = document.createElement('input');
+          searchInput.type = 'search';
+          searchInput.className = 'form-control form-control-sm mb-2';
+          searchInput.placeholder = 'Поиск местоположения по названию...';
+          locationSelect.parentNode.insertBefore(searchInput, locationSelect);
+
+          const allOptions = Array.from(locationSelect.options).map((opt) => ({
+            value: opt.value,
+            text: opt.text,
+            selected: opt.selected,
+          }));
+
+          searchInput.addEventListener('input', function () {
+            const query = this.value.trim().toLowerCase();
+            const currentVal = locationSelect.value;
+            locationSelect.innerHTML = '';
+
+            allOptions.forEach((optData) => {
+              if (
+                optData.value === '' ||
+                optData.value === currentVal ||
+                optData.text.toLowerCase().includes(query)
+              ) {
+                const option = document.createElement('option');
+                option.value = optData.value;
+                option.text = optData.text;
+                if (optData.value === currentVal) {
+                  option.selected = true;
+                }
+                locationSelect.appendChild(option);
+              }
+            });
+          });
+        }
+      });
+    </script>
+  {% endif %}
 {% endblock %}

@@ -49,6 +49,7 @@ class Location(PublishedModel):
     class Meta:
         verbose_name = 'местоположение'
         verbose_name_plural = 'Местоположения'
+        ordering = ('name',)
 
     def __str__(self):
         """Возвращает название местоположения."""
@@ -92,6 +93,11 @@ class Post(PublishedModel):
         'Изображение',
         upload_to='posts_images',
         blank=True,
+    )
+    is_moderated = models.BooleanField(
+        'Скрыто администратором',
+        default=False,
+        help_text='Отмечается автоматически, если пост скрыт модератором.',
     )
 
     class Meta:

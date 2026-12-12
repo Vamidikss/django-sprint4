@@ -7,10 +7,22 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
 from .forms import CommentForm, PostForm, UserEditForm
-from .models import Category, Comment, Post
+from .models import Category, Comment, Location, Post
 
 User = get_user_model()
 POSTS_PER_PAGE = 10
+
+
+def is_post_accessible(post, user):
+    """Проверяет, доступен ли пост для просмотра и комментирования."""
+    if post.author == user:
+        return True
+    return (
+        post.is_published
+        and post.category is not None
+        and post.category.is_published
+        and post.pub_date <= timezone.now()
+    )
 
 
 def get_posts_queryset(filter_published=True):
@@ -23,10 +35,25 @@ def get_posts_queryset(filter_published=True):
     if filter_published:
         queryset = queryset.filter(
             is_published=True,
+            category__isnull=False,
             category__is_published=True,
             pub_date__lte=timezone.now(),
         )
     return queryset
+
+
+def get_or_create_location_for_post(location_name, user):
+    """Находит существующую локацию без учёта регистра или создаёт новую."""
+    target = location_name.strip().lower()
+    for loc in Location.objects.all():
+        if loc.name.strip().lower() == target:
+            return loc
+    # Локации от обычных пользователей отправляются на модерацию,
+    # от администраторов — публикуются сразу
+    return Location.objects.create(
+        name=location_name,
+        is_published=user.is_staff,
+    )
 
 
 def paginate_queryset(request, queryset):
@@ -90,11 +117,7 @@ def post_detail(request, post_id):
         Post.objects.select_related('author', 'location', 'category'),
         pk=post_id,
     )
-    if post.author != request.user and (
-        not post.is_published
-        or not post.category.is_published
-        or post.pub_date > timezone.now()
-    ):
+    if not is_post_accessible(post, request.user):
         raise Http404
     comments = post.comments.select_related('author')
     form = CommentForm()
@@ -113,6 +136,11 @@ def create_post(request):
     if form.is_valid():
         post = form.save(commit=False)
         post.author = request.user
+        new_loc_name = form.cleaned_data.get('new_location')
+        if new_loc_name:
+            post.location = get_or_create_location_for_post(
+                new_loc_name, request.user
+            )
         post.save()
         return redirect('blog:profile', username=request.user.username)
     return render(request, 'blog/create.html', {'form': form})
@@ -130,7 +158,15 @@ def edit_post(request, post_id):
         instance=post,
     )
     if form.is_valid():
-        form.save()
+        updated_post = form.save(commit=False)
+        if post.is_moderated:
+            updated_post.is_published = False
+        new_loc_name = form.cleaned_data.get('new_location')
+        if new_loc_name:
+            updated_post.location = get_or_create_location_for_post(
+                new_loc_name, request.user
+            )
+        updated_post.save()
         return redirect('blog:post_detail', post_id=post_id)
     return render(request, 'blog/create.html', {'form': form})
 
@@ -150,15 +186,31 @@ def delete_post(request, post_id):
 
 @login_required
 def add_comment(request, post_id):
-    """Добавляет новый комментарий к указанной публикации."""
-    post = get_object_or_404(Post, pk=post_id)
+    """Добавляет новый комментарий к доступной публикации."""
+    post = get_object_or_404(
+        Post.objects.select_related('author', 'location', 'category'),
+        pk=post_id,
+    )
+    # П. 2: запрещаем комментирование чужих скрытых/отложенных постов
+    if not is_post_accessible(post, request.user):
+        raise Http404
+
     form = CommentForm(request.POST or None)
     if form.is_valid():
         comment = form.save(commit=False)
         comment.author = request.user
         comment.post = post
         comment.save()
-    return redirect('blog:post_detail', post_id=post_id)
+        return redirect('blog:post_detail', post_id=post_id)
+
+    # Сохраняем ошибки формы при невалидном комментарии
+    comments = post.comments.select_related('author')
+    context = {
+        'post': post,
+        'form': form,
+        'comments': comments,
+    }
+    return render(request, 'blog/detail.html', context)
 
 
 @login_required
