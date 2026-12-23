@@ -1,7 +1,13 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
+from django.contrib.postgres.search import (
+    SearchQuery,
+    SearchRank,
+    SearchVector,
+    TrigramSimilarity,
+)
 from django.core.paginator import Paginator
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -84,6 +90,37 @@ def category_posts(request, category_slug):
         'page_obj': page_obj,
     }
     return render(request, 'blog/category.html', context)
+
+
+def search_posts(request):
+    """Выполняет полнотекстовый поиск по опубликованным постам."""
+    query = request.GET.get('q', '').strip()
+    post_list = Post.objects.none()
+
+    if query:
+        base_queryset = get_posts_queryset(filter_published=True)
+        search_vector = (
+            SearchVector('title', weight='A', config='russian')
+            + SearchVector('text', weight='B', config='russian')
+        )
+        search_query = SearchQuery(
+            query, config='russian', search_type='websearch'
+        )
+        post_list = (
+            base_queryset.annotate(
+                rank=SearchRank(search_vector, search_query),
+                similarity=TrigramSimilarity('title', query),
+            )
+            .filter(Q(rank__gte=0.05) | Q(similarity__gt=0.15))
+            .order_by('-rank', '-similarity', '-pub_date')
+        )
+
+    page_obj = paginate_queryset(request, post_list)
+    context = {
+        'query': query,
+        'page_obj': page_obj,
+    }
+    return render(request, 'blog/search.html', context)
 
 
 def profile(request, username):

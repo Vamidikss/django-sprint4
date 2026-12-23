@@ -7,6 +7,19 @@
         Блогикум
       </a>
       {% with request.resolver_match.view_name as view_name %}
+        {% if view_name == 'blog:index' or view_name == 'blog:category_posts' or view_name == 'blog:profile' or view_name == 'blog:post_detail' or view_name == 'pages:about' or view_name == 'pages:rules' %}
+          <form class="d-flex my-2 my-lg-0" method="get" action="{% url 'blog:search' %}">
+            <input
+              class="form-control form-control-sm me-2"
+              type="search"
+              name="q"
+              placeholder="Поиск публикаций..."
+              aria-label="Поиск"
+              value="{{ request.GET.q|default:'' }}"
+            >
+            <button class="btn btn-sm btn-outline-primary" type="submit">Найти</button>
+          </form>
+        {% endif %}
         <ul class="nav nav-pills">
           <li class="nav-item">
             <a class="nav-link {% if view_name == 'pages:about' %} text-white {% endif %}" href="{% url 'pages:about' %}">

@@ -1,4 +1,6 @@
 from django.contrib.auth import get_user_model
+from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.search import SearchVector
 from django.db import models
 
 User = get_user_model()
@@ -104,6 +106,12 @@ class Post(PublishedModel):
         verbose_name = 'публикация'
         verbose_name_plural = 'Публикации'
         ordering = ('-pub_date',)
+        indexes = [
+            GinIndex(
+                SearchVector('title', 'text', config='russian'),
+                name='post_search_gin_idx',
+            ),
+        ]
 
     def __str__(self):
         """Возвращает заголовок публикации."""
